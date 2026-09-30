@@ -38,7 +38,14 @@ var sempreBloqueadas = map[string]bool{
 	"BACKUP": true, "RESTORE": true, "DBCC": true, "SHUTDOWN": true, "KILL": true,
 	"BULK": true, "OPENROWSET": true, "OPENQUERY": true, "OPENDATASOURCE": true,
 	"RECONFIGURE": true, "DISABLE": true, "ENABLE": true, "SETUSER": true, "REVERT": true,
-	"BEGIN": true, "COMMIT": true, "ROLLBACK": true, "SAVE": true,
+	"COMMIT": true, "ROLLBACK": true, "SP_EXECUTESQL": true,
+}
+
+// procsBloqueadas sao prefixos de procedures de sistema que mexem em login,
+// permissao, schema ou rodam texto arbitrario (sp_MSforeachtable 'drop table ?').
+var procsBloqueadas = []string{
+	"XP_", "SP_OA", "SP_MSFOREACH", "SP_ADD", "SP_DROP", "SP_GRANT", "SP_REVOKE", "SP_DENY",
+	"SP_CONFIGURE", "SP_RENAME", "SP_PASSWORD", "SP_SETAPPROLE", "SP_CHANGEDBOWNER",
 }
 
 // Tipo diz como a consulta pode rodar.
@@ -76,15 +83,13 @@ func ConferirSomenteLeitura(query string) error {
 // MERGE, procedure) volta sem erro para a tela pedir confirmacao; DDL,
 // permissao, xp_ e controle de transacao voltam com erro sempre.
 func Classificar(query string) (Tipo, error) {
-	palavras := palavrasDoCodigo(query)
-	if len(palavras) == 0 {
+	tokens := tokensDoCodigo(query, comPontuacao)
+	if len(palavrasDoCodigo(query)) == 0 {
 		return Leitura, ErrVazia
 	}
-	for _, p := range palavras {
-		for _, parte := range partesDaPalavra(strings.ToUpper(p)) {
-			if sempreBloqueadas[parte] || strings.HasPrefix(parte, "XP_") {
-				return Leitura, fmt.Errorf("%s bloqueado: a sonda nao roda DDL, permissao, xp_ nem controle de transacao", parte)
-			}
+	for i, t := range tokens {
+		if err := conferirSempreBloqueada(tokens, i, t); err != nil {
+			return Leitura, err
 		}
 	}
 	if ConferirSomenteLeitura(query) != nil {
@@ -93,10 +98,82 @@ func Classificar(query string) (Tipo, error) {
 	return Leitura, nil
 }
 
+func conferirSempreBloqueada(tokens []string, i int, t string) error {
+	maiuscula := strings.ToUpper(t)
+	proxima := ""
+	if i+1 < len(tokens) {
+		proxima = strings.ToUpper(tokens[i+1])
+	}
+	for _, parte := range partesDaPalavra(maiuscula) {
+		if sempreBloqueadas[parte] || temPrefixo(parte, procsBloqueadas) {
+			return fmt.Errorf("%s bloqueado: a sonda nao roda DDL, permissao, procedure de sistema nem controle de transacao", parte)
+		}
+	}
+	switch {
+	case (maiuscula == "EXEC" || maiuscula == "EXECUTE") && proxima == "(":
+		// EXEC('...') roda texto que a guarda nao enxerga.
+		return fmt.Errorf("%s(...) bloqueado: SQL dinamico passaria por fora da guarda", maiuscula)
+	case (maiuscula == "BEGIN" || maiuscula == "SAVE") && (proxima == "TRAN" || proxima == "TRANSACTION" || proxima == "DISTRIBUTED"):
+		return fmt.Errorf("%s %s bloqueado: a sonda ja abre e fecha a transacao", maiuscula, proxima)
+	}
+	return nil
+}
+
+func temPrefixo(p string, prefixos []string) bool {
+	for _, prefixo := range prefixos {
+		if strings.HasPrefix(p, prefixo) {
+			return true
+		}
+	}
+	return false
+}
+
+// Comandos lista o verbo e o alvo de cada escrita do lote ("UPDATE tblX",
+// "EXEC dbo.p"), para a confirmacao mostrar tudo que vai rodar mesmo quando a
+// consulta nao cabe na caixa.
+func Comandos(query string) []string {
+	tokens := tokensDoCodigo(query, comNomes)
+	var comandos []string
+	for i, t := range tokens {
+		verbo := strings.ToUpper(t)
+		switch verbo {
+		case "INSERT", "UPDATE", "DELETE", "MERGE", "EXEC", "EXECUTE":
+		default:
+			continue
+		}
+		if i > 0 && strings.EqualFold(tokens[i-1], "THEN") {
+			continue
+		}
+		comandos = append(comandos, verbo+" "+alvo(tokens[i+1:]))
+	}
+	if len(comandos) == 0 {
+		// Procedure chamada sem EXEC, como primeiro comando do lote.
+		if palavras := palavrasDoCodigo(query); len(palavras) > 0 {
+			comandos = append(comandos, "EXEC "+palavras[0])
+		}
+	}
+	return comandos
+}
+
+// alvo pula INTO/FROM/TOP (n) e devolve a primeira palavra depois deles.
+func alvo(tokens []string) string {
+	for i := 0; i < len(tokens); i++ {
+		switch strings.ToUpper(tokens[i]) {
+		case "INTO", "FROM", "TOP", "(", ")":
+			continue
+		}
+		if i > 0 && strings.EqualFold(tokens[i-1], "(") {
+			continue // o n de TOP (n)
+		}
+		return tokens[i]
+	}
+	return "?"
+}
+
 // SemWhere avisa quando algum UPDATE ou DELETE do lote nao tem WHERE e vai
 // pegar a tabela inteira. E so aviso para a confirmacao, nao bloqueio.
 func SemWhere(query string) bool {
-	tokens := tokensDoCodigo(query, true)
+	tokens := tokensDoCodigo(query, comPontuacao)
 	for i, t := range tokens {
 		maiuscula := strings.ToUpper(t)
 		if maiuscula != "UPDATE" && maiuscula != "DELETE" {
@@ -188,12 +265,21 @@ func partesDaPalavra(p string) []string {
 // palavrasDoCodigo devolve as palavras fora de comentario, string e
 // identificador delimitado — o que o servidor de fato interpreta como comando.
 func palavrasDoCodigo(query string) []string {
-	return tokensDoCodigo(query, false)
+	return tokensDoCodigo(query, soPalavras)
 }
 
-// tokensDoCodigo e o palavrasDoCodigo que, com pontuacao, tambem devolve
-// "(", ")" e ";" como tokens soltos.
-func tokensDoCodigo(query string, pontuacao bool) []string {
+type modoToken int
+
+const (
+	soPalavras modoToken = iota
+	// comPontuacao devolve tambem "(", ")" e ";" como tokens soltos.
+	comPontuacao
+	// comNomes e comPontuacao com nome inteiro num token so ([dbo].tblX), para
+	// mostrar ao usuario; nao serve para a guarda, que olha cada parte.
+	comNomes
+)
+
+func tokensDoCodigo(query string, modo modoToken) []string {
 	var (
 		palavras []string
 		atual    strings.Builder
@@ -221,12 +307,16 @@ func tokensDoCodigo(query string, pontuacao bool) []string {
 		case c == '"':
 			fechar()
 			i = pularDelimitado(r, i, '"')
+		case c == '[' && modo == comNomes:
+			fim := pularDelimitado(r, i, ']')
+			atual.WriteString(string(r[i:min(fim+1, len(r))]))
+			i = fim
 		case c == '[':
 			fechar()
 			i = pularDelimitado(r, i, ']')
-		case unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune("_@#$", c):
+		case unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune("_@#$", c), c == '.' && modo == comNomes:
 			atual.WriteRune(c)
-		case pontuacao && strings.ContainsRune("();", c):
+		case modo != soPalavras && strings.ContainsRune("();", c):
 			fechar()
 			palavras = append(palavras, string(c))
 		default:

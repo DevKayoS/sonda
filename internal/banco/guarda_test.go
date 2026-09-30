@@ -2,6 +2,7 @@ package banco
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -146,6 +147,54 @@ func TestSemWhere(t *testing.T) {
 	for q, esperado := range casos {
 		if got := SemWhere(q); got != esperado {
 			t.Errorf("%q: SemWhere = %v, esperava %v", q, got, esperado)
+		}
+	}
+}
+
+func TestClassificar_BloqueiaSQLDinamicoEProcsDeSistema(t *testing.T) {
+	for _, q := range []string{
+		"exec('drop table t')",
+		"exec (@sql)",
+		"execute ('select 1')",
+		"exec sp_executesql N'drop table t'",
+		"exec sp_MSforeachtable 'drop table ?'",
+		"exec sp_addrolemember 'db_owner', 'x'",
+		"exec sp_OACreate 'x', @o out",
+		"exec sp_configure 'x', 1",
+		"exec master.dbo.xp_cmdshell 'dir'",
+		"begin transaction; update t set a = 1",
+		"save tran x",
+	} {
+		if tipo, err := Classificar(q); err == nil {
+			t.Errorf("%q deveria ser bloqueada, veio %v", q, tipo)
+		}
+	}
+}
+
+func TestClassificar_BeginEndETryPassam(t *testing.T) {
+	for _, q := range []string{
+		"if exists (select 1 from t) begin update t set a = 1 where id = 1 end",
+		"begin try update t set a = 1 where id = 1 end try begin catch select error_message() end catch",
+		"exec dbo.spAtualiza @id = 1",
+	} {
+		if tipo, err := Classificar(q); err != nil || tipo != Escrita {
+			t.Errorf("%q: esperava escrita, veio %v %v", q, tipo, err)
+		}
+	}
+}
+
+func TestComandos(t *testing.T) {
+	casos := map[string]string{
+		"update [dbo].[tblX] set a = 1 where id = 1; delete from dbo.tblY where id = 2": "UPDATE [dbo].[tblX]|DELETE dbo.tblY",
+		"insert into tblZ (a) values (1)":                                              "INSERT tblZ",
+		"update top (10) tblX set a = 1":                                               "UPDATE tblX",
+		"exec dbo.spAtualiza 1":                                                        "EXEC dbo.spAtualiza",
+		"spAtualiza 1":                                                                 "EXEC spAtualiza",
+		"merge t using s on t.id = s.id when matched then update set a = 1;":           "MERGE t",
+	}
+	for q, esperado := range casos {
+		if got := strings.Join(Comandos(q), "|"); got != esperado {
+			t.Errorf("%q: Comandos = %q, esperava %q", q, got, esperado)
 		}
 	}
 }
