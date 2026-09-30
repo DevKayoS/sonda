@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DevKayoS/sonda/internal/banco"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/mattn/go-runewidth"
 )
@@ -57,6 +58,12 @@ func (m Modelo) View() string {
 	if m.sugestoesAbertas() {
 		caixa := m.caixaSugestoes()
 		x, y := m.posicaoSugestoes(lipgloss.Height(caixa), lipgloss.Width(caixa))
+		tela = sobrepor(tela, caixa, x, y)
+	}
+	if m.confirmacao != nil {
+		caixa := m.caixaConfirmacao()
+		x := max((m.largura-lipgloss.Width(caixa))/2, 0)
+		y := max((m.altura-lipgloss.Height(caixa))/2, 0)
 		tela = sobrepor(tela, caixa, x, y)
 	}
 	return tela
@@ -146,6 +153,9 @@ func (m Modelo) viewResultado(largura, altura int) string {
 	case m.resultado == nil:
 		corpo = tituloPainel("RESULTADO", focado) + "\n" +
 			estiloSuave.Render("F5 roda o editor inteiro · ctrl+r roda o bloco sob o cursor (separado por linha em branco)")
+	case len(m.resultado.Conjuntos) == 0 && m.resultado.Escrita:
+		corpo = tituloPainel("RESULTADO", focado) + "\n" + textoEscrita(*m.resultado) +
+			estiloSuave.Render(fmt.Sprintf(" · %s · %s", m.origem, m.resultado.Duracao.Round(time.Millisecond)))
 	case len(m.resultado.Conjuntos) == 0:
 		corpo = tituloPainel("RESULTADO", focado) + "\n" +
 			estiloSuave.Render(fmt.Sprintf("consulta sem result set · %s", m.resultado.Duracao.Round(time.Millisecond)))
@@ -169,10 +179,19 @@ func (m Modelo) tituloResultado(focado bool) string {
 	if conj.Truncado {
 		partes = append(partes, estiloAviso.Render(fmt.Sprintf("parou no limite de %d linhas", m.limite)))
 	}
+	if m.resultado.Escrita {
+		partes = append(partes, textoEscrita(*m.resultado))
+	}
 	if len(conj.Linhas) > 0 {
 		partes = append(partes, estiloFraco.Render(fmt.Sprintf("[%d,%d]", m.grade.linha+1, m.grade.coluna+1)))
 	}
 	return strings.Join(partes, "  ")
+}
+
+// textoEscrita e o recibo do commit: quantas linhas mudaram.
+func textoEscrita(r banco.Resultado) string {
+	return lipgloss.NewStyle().Foreground(corVerde).Bold(true).
+		Render(fmt.Sprintf("commit feito · %d linhas afetadas", r.LinhasAfetadas))
 }
 
 func (m Modelo) viewDetalhe(focado bool, util int) string {
@@ -186,6 +205,9 @@ func (m Modelo) viewDetalhe(focado bool, util int) string {
 }
 
 func (m Modelo) viewRodape() string {
+	if m.confirmacao != nil {
+		return estiloRodape.Render(estiloErro.Render(truncarLinha("s executa e faz commit · n/esc cancela", m.largura-2)))
+	}
 	if m.aviso != "" {
 		return estiloRodape.Render(estiloAviso.Render(truncarLinha(limparControle(m.aviso), m.largura-2)))
 	}

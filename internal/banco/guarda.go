@@ -9,9 +9,9 @@ import (
 )
 
 // palavrasProibidas sao os comandos que escrevem, mudam schema, chamam codigo
-// arbitrario ou saem do servidor. A sonda e para validar com SELECT: qualquer
-// uma delas fora de comentario, string ou identificador entre colchetes barra
-// a consulta antes de ir para o banco.
+// arbitrario ou saem do servidor. Qualquer uma delas fora de comentario, string
+// ou identificador entre colchetes tira a consulta do caminho de leitura: ou
+// vira escrita com confirmacao, ou cai em sempreBloqueadas.
 var palavrasProibidas = map[string]bool{
 	"INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true,
 	"DROP": true, "ALTER": true, "CREATE": true, "TRUNCATE": true,
@@ -29,6 +29,27 @@ var palavrasProibidas = map[string]bool{
 var primeirasPermitidas = map[string]bool{
 	"SELECT": true, "WITH": true, "DECLARE": true, "SET": true, "IF": true, "PRINT": true, "USE": true,
 }
+
+// sempreBloqueadas nao rodam nem com confirmacao: mudam schema, permissao ou o
+// servidor, ou mexem na transacao que a sonda abre em volta da consulta.
+var sempreBloqueadas = map[string]bool{
+	"DROP": true, "ALTER": true, "CREATE": true, "TRUNCATE": true,
+	"GRANT": true, "REVOKE": true, "DENY": true,
+	"BACKUP": true, "RESTORE": true, "DBCC": true, "SHUTDOWN": true, "KILL": true,
+	"BULK": true, "OPENROWSET": true, "OPENQUERY": true, "OPENDATASOURCE": true,
+	"RECONFIGURE": true, "DISABLE": true, "ENABLE": true, "SETUSER": true, "REVERT": true,
+	"BEGIN": true, "COMMIT": true, "ROLLBACK": true, "SAVE": true,
+}
+
+// Tipo diz como a consulta pode rodar.
+type Tipo int
+
+const (
+	// Leitura roda direto, dentro de transacao com rollback.
+	Leitura Tipo = iota
+	// Escrita so roda depois de confirmada, e faz commit.
+	Escrita
+)
 
 // ErrVazia e devolvido quando so ha espaco e comentario.
 var ErrVazia = errors.New("consulta vazia")
@@ -49,6 +70,85 @@ func ConferirSomenteLeitura(query string) error {
 		}
 	}
 	return nil
+}
+
+// Classificar separa leitura de escrita. Escrita (INSERT, UPDATE, DELETE,
+// MERGE, procedure) volta sem erro para a tela pedir confirmacao; DDL,
+// permissao, xp_ e controle de transacao voltam com erro sempre.
+func Classificar(query string) (Tipo, error) {
+	palavras := palavrasDoCodigo(query)
+	if len(palavras) == 0 {
+		return Leitura, ErrVazia
+	}
+	for _, p := range palavras {
+		for _, parte := range partesDaPalavra(strings.ToUpper(p)) {
+			if sempreBloqueadas[parte] || strings.HasPrefix(parte, "XP_") {
+				return Leitura, fmt.Errorf("%s bloqueado: a sonda nao roda DDL, permissao, xp_ nem controle de transacao", parte)
+			}
+		}
+	}
+	if ConferirSomenteLeitura(query) != nil {
+		return Escrita, nil
+	}
+	return Leitura, nil
+}
+
+// SemWhere avisa quando algum UPDATE ou DELETE do lote nao tem WHERE e vai
+// pegar a tabela inteira. E so aviso para a confirmacao, nao bloqueio.
+func SemWhere(query string) bool {
+	tokens := tokensDoCodigo(query, true)
+	for i, t := range tokens {
+		maiuscula := strings.ToUpper(t)
+		if maiuscula != "UPDATE" && maiuscula != "DELETE" {
+			continue
+		}
+		// WHEN MATCHED THEN UPDATE/DELETE do MERGE nao leva WHERE.
+		if i > 0 && strings.EqualFold(tokens[i-1], "THEN") {
+			continue
+		}
+		if profundidade(tokens[:i]) == 0 && !temWhereNoComando(tokens[i+1:]) {
+			return true
+		}
+	}
+	return false
+}
+
+// iniciosDeComando sao as palavras que, fora de parenteses, comecam outro
+// comando e encerram o UPDATE/DELETE anterior mesmo sem ponto e virgula.
+var iniciosDeComando = map[string]bool{
+	"UPDATE": true, "DELETE": true, "INSERT": true, "SELECT": true, "MERGE": true,
+	"EXEC": true, "EXECUTE": true, "DECLARE": true, "IF": true, "PRINT": true, "WITH": true,
+}
+
+func temWhereNoComando(tokens []string) bool {
+	nivel := 0
+	for _, t := range tokens {
+		switch maiuscula := strings.ToUpper(t); {
+		case t == "(":
+			nivel++
+		case t == ")":
+			nivel--
+		case nivel > 0:
+		case maiuscula == "WHERE":
+			return true
+		case t == ";" || iniciosDeComando[maiuscula]:
+			return false
+		}
+	}
+	return false
+}
+
+func profundidade(tokens []string) int {
+	nivel := 0
+	for _, t := range tokens {
+		switch t {
+		case "(":
+			nivel++
+		case ")":
+			nivel--
+		}
+	}
+	return nivel
 }
 
 func conferirPalavra(palavras []string, i int, p string) error {
@@ -88,6 +188,12 @@ func partesDaPalavra(p string) []string {
 // palavrasDoCodigo devolve as palavras fora de comentario, string e
 // identificador delimitado — o que o servidor de fato interpreta como comando.
 func palavrasDoCodigo(query string) []string {
+	return tokensDoCodigo(query, false)
+}
+
+// tokensDoCodigo e o palavrasDoCodigo que, com pontuacao, tambem devolve
+// "(", ")" e ";" como tokens soltos.
+func tokensDoCodigo(query string, pontuacao bool) []string {
 	var (
 		palavras []string
 		atual    strings.Builder
@@ -120,6 +226,9 @@ func palavrasDoCodigo(query string) []string {
 			i = pularDelimitado(r, i, ']')
 		case unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune("_@#$", c):
 			atual.WriteRune(c)
+		case pontuacao && strings.ContainsRune("();", c):
+			fechar()
+			palavras = append(palavras, string(c))
 		default:
 			fechar()
 		}

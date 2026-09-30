@@ -1,7 +1,8 @@
 # sonda
 
-Runs validation `SELECT`s against SQL Server from the terminal. Use it when you
-only need to check something quickly and don't want to open SSMS. The palette
+Runs validation `SELECT`s against SQL Server from the terminal, plus the
+occasional `INSERT`, `UPDATE` or procedure call after you confirm it. Use it
+when you only need to check or fix something quickly and don't want to open SSMS. The palette
 is Kanagawa, the same one torre and agentdeck use.
 
 ```
@@ -56,16 +57,33 @@ Every combination of database × user becomes one entry in the list, named
 `senha_env` reads the password from an environment variable, so it never
 has to be written to disk.
 
-## Read-only
+## Reads and writes
 
-- Before a query reaches the database, sonda blocks `INSERT`, `UPDATE`,
-  `DELETE`, `MERGE`, `EXEC`, DDL, `OPENROWSET` and similar commands. Comments,
-  strings and `[identifiers]` are skipped when checking, so a column called
-  `[Update]` is fine. `SELECT ... INTO` is allowed only into a `#temporaria`
-  table.
-- Every query runs inside a transaction that is always rolled back.
-- Result sets stop at `limite_linhas` rows, and queries are cancelled after
-  `timeout_segundos`.
+sonda sorts every query into one of three groups before it reaches the database.
+
+- **Reads** (`SELECT`, `WITH`, `DECLARE`, `SET`, `IF`) run straight away inside a
+  transaction that is always rolled back. `SELECT ... INTO` counts as a read only
+  when the target is a `#temporaria` table.
+- **Writes** (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `EXEC` or a bare procedure
+  name) stop at a confirmation box. It shows the connection, the start of the
+  query, and a warning when an `UPDATE` or `DELETE` has no `WHERE`. Only `s` runs
+  it; `n` or `esc` cancel. `enter` does nothing there, so a reflex `F5` + `enter`
+  cannot write anything. Once confirmed, the batch runs in a transaction and is
+  committed only if every statement succeeds. An error, a timeout or `esc`
+  while it runs rolls the whole batch back. The result panel shows how many
+  rows changed, along with any result sets the procedure returned.
+- **Always blocked**: DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`), permissions,
+  `BACKUP`/`RESTORE`, `DBCC`, `xp_` procedures, `OPENROWSET` and friends, and
+  `BEGIN`/`COMMIT`/`ROLLBACK` (sonda owns the transaction).
+
+The check skips comments, strings and `[identifiers]`, so a column called
+`[Update]` is fine. For writes it guards against accidents, not against a
+determined user: a procedure or `EXEC('...')` can do anything its login is
+allowed to do. The real limit is the database user, so point read-only
+work at a read-only login.
+
+Result sets stop at `limite_linhas` rows, and queries are cancelled after
+`timeout_segundos` (for a write, that means rollback).
 
 ## Keys
 
@@ -82,6 +100,7 @@ has to be written to disk.
 | editor | `ctrl+p` / `ctrl+n` | query history (`~/.local/state/sonda/historico.json`) |
 | | `ctrl+l` | clear the editor |
 | | `ctrl+space` | open suggestions (they also open by themselves while you type) |
+| write confirmation | `s` / `n` or `esc` | run and commit / cancel |
 | suggestions | `tab` / `↑↓` / `esc` | accept / choose / close |
 | result | `hjkl`, `g`/`G`, `0`/`$`, `pgup`/`pgdn` | move between cells |
 | | `enter` | show the full cell value |
@@ -102,3 +121,16 @@ background and caches it for the session. The title bar shows
   So `contr` finds `tblContrato`.
 
 On WSL, copying goes through `clip.exe`. Elsewhere it uses OSC 52.
+
+## Tests
+
+`go test ./...` covers everything on sqlite. The write path that reads
+go-mssqldb's messages (rows affected, procedure result sets) needs a real
+SQL Server:
+
+```sh
+docker run -d --rm --name sonda-mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Sonda#Teste123' \
+  -p 14339:1433 mcr.microsoft.com/mssql/server:2022-latest
+SONDA_TESTE_HOST=localhost SONDA_TESTE_PORTA=14339 SONDA_TESTE_SENHA='Sonda#Teste123' \
+  go test -tags integracao ./internal/banco/
+```

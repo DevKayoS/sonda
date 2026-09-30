@@ -14,6 +14,7 @@ import (
 // Executor e o que a tela precisa do banco; o teste troca por um falso.
 type Executor interface {
 	Rodar(ctx context.Context, c config.Conexao, query string) (banco.Resultado, error)
+	Escrever(ctx context.Context, c config.Conexao, query string) (banco.Resultado, error)
 	Testar(ctx context.Context, c config.Conexao) error
 	CarregarSchema(ctx context.Context, c config.Conexao) (banco.Schema, error)
 }
@@ -78,6 +79,8 @@ type Modelo struct {
 	conjunto  int
 	grade     grade
 	detalhe   bool
+
+	confirmacao *pedidoEscrita // escrita esperando o "s" do usuario
 
 	estadoSchema map[string]estadoSchema
 	indices      map[string]completar.Indice
@@ -162,16 +165,28 @@ func (m Modelo) testar(i int) (Modelo, tea.Cmd) {
 	}
 }
 
-// rodar dispara a consulta em goroutine; seq descarta resposta de consulta
-// cancelada que chegue depois de uma nova.
+// rodar classifica a consulta: leitura vai direto, escrita para na
+// confirmacao, o que e sempre bloqueado nem chega ao banco.
 func (m Modelo) rodar(query string) (Modelo, tea.Cmd) {
 	if m.rodando {
 		return m, nil
 	}
-	if err := banco.ConferirSomenteLeitura(query); err != nil {
+	tipo, err := banco.Classificar(query)
+	if err != nil {
 		m.erro, m.resultado = err.Error(), nil
 		return m, nil
 	}
+	if tipo == banco.Escrita {
+		return m.pedirConfirmacao(query), nil
+	}
+	return m.disparar(query, m.exec.Rodar)
+}
+
+type funcExecutar func(ctx context.Context, c config.Conexao, query string) (banco.Resultado, error)
+
+// disparar roda em goroutine; seq descarta resposta de consulta cancelada que
+// chegue depois de uma nova.
+func (m Modelo) disparar(query string, executarNoBanco funcExecutar) (Modelo, tea.Cmd) {
 	m.hist = m.hist.com(query)
 	if err := m.hist.salvar(); err != nil {
 		m.aviso = err.Error()
@@ -181,10 +196,10 @@ func (m Modelo) rodar(query string) (Modelo, tea.Cmd) {
 	ctx, cancelar := context.WithCancel(context.Background())
 	m.seq++
 	m.rodando, m.cancelar, m.inicio, m.erro, m.detalhe = true, cancelar, time.Now(), "", false
-	seq, exec, c := m.seq, m.exec, m.conexaoAtiva()
+	seq, c := m.seq, m.conexaoAtiva()
 	m.origem = c.Rotulo()
 	executar := func() tea.Msg {
-		res, err := exec.Rodar(ctx, c, query)
+		res, err := executarNoBanco(ctx, c, query)
 		return msgResultado{seq: seq, res: res, err: err}
 	}
 	return m, tea.Batch(executar, tique(seq))

@@ -24,6 +24,9 @@ type Conjunto struct {
 type Resultado struct {
 	Conjuntos []Conjunto
 	Duracao   time.Duration
+	// Escrita marca resultado de comando confirmado que fez commit.
+	Escrita        bool
+	LinhasAfetadas int64
 }
 
 // Executor guarda um pool por conexao para nao refazer login a cada consulta.
@@ -157,6 +160,7 @@ func (e *Executor) lerConjuntos(rows *sql.Rows) ([]Conjunto, error) {
 	return conjuntos, nil
 }
 
+// lerConjunto para no limite e deixa o resto do result set sem ler.
 func (e *Executor) lerConjunto(rows *sql.Rows) (Conjunto, error) {
 	tipos, err := rows.ColumnTypes()
 	if err != nil {

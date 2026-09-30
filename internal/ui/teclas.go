@@ -58,6 +58,9 @@ func (m Modelo) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Modelo) tecla(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.aviso = ""
+	if m.confirmacao != nil && msg.String() != "ctrl+c" {
+		return m.teclaConfirmacao(msg)
+	}
 	if m.sugestoesAbertas() {
 		if novo, ok := m.teclaSugestao(msg); ok {
 			return novo, nil

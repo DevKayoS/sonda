@@ -17,6 +17,14 @@ type executorFalso struct {
 	res       banco.Resultado
 	err       error
 	consultas []string
+	escritas  []string
+}
+
+func (e *executorFalso) Escrever(_ context.Context, _ config.Conexao, q string) (banco.Resultado, error) {
+	e.escritas = append(e.escritas, q)
+	res := e.res
+	res.Escrita = true
+	return res, e.err
 }
 
 func (e *executorFalso) Rodar(_ context.Context, _ config.Conexao, q string) (banco.Resultado, error) {
@@ -134,13 +142,13 @@ func TestRodarMostraResultado(t *testing.T) {
 	}
 }
 
-func TestRodarBloqueiaEscritaSemChamarBanco(t *testing.T) {
+func TestRodarBloqueiaDDLSemChamarBanco(t *testing.T) {
 	exec := &executorFalso{}
 	m := modeloTeste(t, exec)
-	m.editor.SetValue("delete from tblContrato")
+	m.editor.SetValue("drop table tblContrato")
 	m, _ = tecla(t, m, "f5")
-	if len(exec.consultas) != 0 || !strings.Contains(m.erro, "DELETE") {
-		t.Fatalf("consultas=%v erro=%q", exec.consultas, m.erro)
+	if len(exec.consultas)+len(exec.escritas) != 0 || !strings.Contains(m.erro, "DROP") || m.confirmacao != nil {
+		t.Fatalf("consultas=%v escritas=%v erro=%q", exec.consultas, exec.escritas, m.erro)
 	}
 }
 

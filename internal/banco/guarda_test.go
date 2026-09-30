@@ -70,3 +70,82 @@ func TestConferirSomenteLeitura_Vazia(t *testing.T) {
 		}
 	}
 }
+
+func TestClassificar_Leitura(t *testing.T) {
+	for _, q := range []string{"select 1", "with x as (select 1 a) select * from x", "select * into #t from t"} {
+		tipo, err := Classificar(q)
+		if err != nil || tipo != Leitura {
+			t.Errorf("%q: esperava leitura, veio %v %v", q, tipo, err)
+		}
+	}
+}
+
+func TestClassificar_EscritaPedeConfirmacao(t *testing.T) {
+	escritas := []string{
+		"update t set a = 1 where id = 2",
+		"insert into t (a) values (1)",
+		"delete from t where id = 1",
+		"merge t using s on t.id = s.id when matched then update set a = s.a;",
+		"exec dbo.spAtualizaContrato @id = 1",
+		"execute minhaProc 1",
+		"minhaProc 1, 2",
+		"sp_helptext 'dbo.x'",
+		"declare @id int = 1; update t set a = 1 where id = @id",
+		"select * into copia from t",
+	}
+	for _, q := range escritas {
+		tipo, err := Classificar(q)
+		if err != nil || tipo != Escrita {
+			t.Errorf("%q: esperava escrita, veio %v %v", q, tipo, err)
+		}
+	}
+}
+
+func TestClassificar_BloqueiaSempre(t *testing.T) {
+	bloqueadas := []string{
+		"drop table t",
+		"update t set a = 1; drop table t",
+		"alter table t add c int",
+		"create table t (a int)",
+		"truncate table t",
+		"xp_cmdshell 'dir'",
+		"exec xp_cmdshell 'dir'",
+		"exec master..xp_regwrite 'a'",
+		"grant select on t to x",
+		"begin tran; update t set a = 1; commit",
+		"shutdown",
+		"select * from openrowset('x','y','z')",
+		"dbcc checkdb",
+	}
+	for _, q := range bloqueadas {
+		if tipo, err := Classificar(q); err == nil {
+			t.Errorf("%q deveria ser bloqueada, veio %v", q, tipo)
+		}
+	}
+}
+
+func TestClassificar_Vazia(t *testing.T) {
+	if _, err := Classificar("-- nada"); !errors.Is(err, ErrVazia) {
+		t.Fatalf("esperava ErrVazia, veio %v", err)
+	}
+}
+
+func TestSemWhere(t *testing.T) {
+	casos := map[string]bool{
+		"update t set a = 1":                       true,
+		"delete from t":                            true,
+		"delete t":                                 true,
+		"update t set a = 1 where id = 1":          false,
+		"delete from t where id = 1":               false,
+		"insert into t values (1)":                 false,
+		"exec p":                                   false,
+		"update t set a = 1 -- where id = 1":       true,
+		"update t set a = 1; delete from t":        true,
+		"update t set a = 1 where x = 1; delete t": true,
+	}
+	for q, esperado := range casos {
+		if got := SemWhere(q); got != esperado {
+			t.Errorf("%q: SemWhere = %v, esperava %v", q, got, esperado)
+		}
+	}
+}
