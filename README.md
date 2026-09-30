@@ -126,6 +126,7 @@ Result sets stop at `limite_linhas` rows, and queries are cancelled after
 | | `r` | reload the schema used by autocomplete |
 | editor | `ctrl+p` / `ctrl+n` | query history (`~/.local/state/sonda/historico.json`) |
 | | `ctrl+l` | clear the editor |
+| | `ctrl+y` / `alt+y` | copy the block under the cursor / the whole editor (no line numbers or borders) |
 | | `ctrl+space` | open suggestions (they also open by themselves while you type) |
 | write confirmation | `s` (`S` when there is no `WHERE`) | run and commit |
 | | `n` / `esc` | cancel, nothing is sent |

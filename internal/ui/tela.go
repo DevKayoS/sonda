@@ -220,7 +220,7 @@ func (m Modelo) viewRodape() string {
 	case focoConexoes:
 		dicas = "j/k mover · enter usar · t testar · r recarrega schema · tab foco · q sai"
 	case focoEditor:
-		dicas = "F5 roda tudo · ctrl+r roda bloco · ctrl+espaço sugere · ctrl+p/n histórico · ctrl+l limpa · tab foco"
+		dicas = "F5 roda tudo · ctrl+r roda bloco · ctrl+y copia bloco · alt+y copia tudo · ctrl+espaço sugere · ctrl+p/n histórico · ctrl+l limpa · tab foco"
 	default:
 		dicas = "hjkl mover · enter detalhe · y célula · Y linha · c tudo (TSV) · [ ] result set · q sai"
 	}

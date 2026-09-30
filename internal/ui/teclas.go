@@ -142,6 +142,10 @@ func (m Modelo) teclaEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.fecharSugestoes(), nil
 	case "ctrl+@", "ctrl+ ":
 		return m.atualizarSugestoes(true), nil
+	case "ctrl+y":
+		return m.copiarConsulta(false)
+	case "alt+y":
+		return m.copiarConsulta(true)
 	}
 	var cmd tea.Cmd
 	m.editor, cmd = m.editor.Update(msg)
@@ -206,6 +210,17 @@ func (m Modelo) teclaResultado(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// copiarConsulta copia o bloco do cursor (ou o editor inteiro) sem os numeros
+// de linha e bordas que viriam junto selecionando com o mouse.
+func (m Modelo) copiarConsulta(tudo bool) (tea.Model, tea.Cmd) {
+	texto, descricao := consultaParaCopiar(m.editor.Value(), m.editor.Line(), tudo)
+	if texto == "" {
+		m.aviso = "nada para copiar"
+		return m.fecharSugestoes(), nil
+	}
+	return m.fecharSugestoes(), copiar(texto, descricao)
 }
 
 // conjuntoTSV copia cabecalho + todas as linhas, pronto para colar no Excel.

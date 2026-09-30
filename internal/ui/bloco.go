@@ -22,3 +22,17 @@ func blocoNaLinha(texto string, linha int) string {
 	}
 	return strings.Join(linhas[inicio:fim+1], "\n")
 }
+
+// consultaParaCopiar escolhe o que o ctrl+y / alt+y copiam do editor: o bloco
+// do cursor ou, se pedido (ou se o cursor esta numa linha em branco), tudo.
+func consultaParaCopiar(texto string, linha int, tudo bool) (string, string) {
+	if !tudo {
+		if bloco := blocoNaLinha(texto, linha); bloco != "" {
+			return bloco, "bloco"
+		}
+	}
+	if strings.TrimSpace(texto) == "" {
+		return "", ""
+	}
+	return texto, "consulta"
+}
