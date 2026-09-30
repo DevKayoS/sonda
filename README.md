@@ -26,6 +26,24 @@ make install        # builds to ~/.local/bin/sonda
 sonda config        # writes ~/.config/sonda/config.json (0600) with an example
 ```
 
+## Quick start
+
+1. `make install`, then `sonda config`. Edit `~/.config/sonda/config.json`
+   with your servers, databases and users (see [Configuration](#configuration)).
+2. Run `sonda`. The left panel lists every connection. Move with `j`/`k` and
+   press `enter` on one. sonda tests the login (● ok, ✖ failed) and moves the
+   cursor to the editor.
+3. Type a query and press `F5` to run the whole editor. With several queries
+   separated by blank lines, put the cursor in one and press `ctrl+r` to run
+   only that block.
+4. `tab` jumps to the result. Move with `hjkl`, press `enter` to see a full
+   value, and `y` / `Y` / `c` to copy a cell / row / everything as TSV (it
+   pastes straight into Excel).
+5. To change data, type the `UPDATE`, `INSERT` or `exec dbo.suaProc ...` and
+   press `F5`. Read the confirmation box, check the connection in it, and press
+   `s` (see [Reads and writes](#reads-and-writes)).
+6. `esc` cancels a running query. `ctrl+c` quits.
+
 ## Configuration
 
 `~/.config/sonda/config.json` stays on your machine. It must be `chmod 600`,
@@ -65,22 +83,31 @@ sonda sorts every query into one of three groups before it reaches the database.
   transaction that is always rolled back. `SELECT ... INTO` counts as a read only
   when the target is a `#temporaria` table.
 - **Writes** (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `EXEC` or a bare procedure
-  name) stop at a confirmation box. It shows the connection, the start of the
-  query, and a warning when an `UPDATE` or `DELETE` has no `WHERE`. Only `s` runs
-  it; `n` or `esc` cancel. `enter` does nothing there, so a reflex `F5` + `enter`
-  cannot write anything. Once confirmed, the batch runs in a transaction and is
-  committed only if every statement succeeds. An error, a timeout or `esc`
-  while it runs rolls the whole batch back. The result panel shows how many
-  rows changed, along with any result sets the procedure returned.
-- **Always blocked**: DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`), permissions,
-  `BACKUP`/`RESTORE`, `DBCC`, `xp_` procedures, `OPENROWSET` and friends, and
-  `BEGIN`/`COMMIT`/`ROLLBACK` (sonda owns the transaction).
+  name) stop at a confirmation box. The box shows the connection, the query
+  (long lines wrap, so nothing hides past the edge) and a list of every write
+  command in the batch, such as `UPDATE tblX · EXEC dbo.spY`. `s` runs it, and
+  `n` or `esc` cancel. When an `UPDATE` or `DELETE` has no `WHERE`, the box
+  warns in red and only `S` (shift+s) confirms. `enter` does nothing in the
+  box, so a reflex `F5` + `enter` cannot write anything.
+- Once confirmed, the batch runs in one transaction and commits only if every
+  statement succeeds. An error, a timeout or `esc` while it runs rolls the whole
+  batch back. The result panel shows `commit feito` with the row count and any
+  result sets a procedure returned. The count is exact only for plain DML.
+  `SET NOCOUNT ON` hides it, and statements with `OUTPUT` are left out.
+- **Always blocked**, confirmation or not: DDL (`CREATE`, `ALTER`, `DROP`,
+  `TRUNCATE`), permissions, `BACKUP`/`RESTORE`, `DBCC`, `OPENROWSET` and
+  friends, and transaction control (`BEGIN TRAN`, `COMMIT`, `ROLLBACK`), because
+  sonda owns the transaction. Dynamic SQL (`EXEC('...')`, `EXEC(@sql)`,
+  `sp_executesql`) is blocked, since the check can't see inside the string.
+  So are system procedures that touch logins, permissions or schema, or that
+  run arbitrary text: `xp_*`, `sp_OA*`, `sp_MSforeach*`, `sp_add*`, `sp_drop*`,
+  `sp_configure` and `sp_rename`. `IF ... BEGIN ... END` and `BEGIN TRY` are fine.
 
 The check skips comments, strings and `[identifiers]`, so a column called
 `[Update]` is fine. For writes it guards against accidents, not against a
-determined user: a procedure or `EXEC('...')` can do anything its login is
-allowed to do. The real limit is the database user, so point read-only
-work at a read-only login.
+determined user: a procedure you call can do anything its login is allowed
+to do. The real limit is the database user, so use a read-only login for
+work that should only read.
 
 Result sets stop at `limite_linhas` rows, and queries are cancelled after
 `timeout_segundos` (for a write, that means rollback).
@@ -100,7 +127,8 @@ Result sets stop at `limite_linhas` rows, and queries are cancelled after
 | editor | `ctrl+p` / `ctrl+n` | query history (`~/.local/state/sonda/historico.json`) |
 | | `ctrl+l` | clear the editor |
 | | `ctrl+space` | open suggestions (they also open by themselves while you type) |
-| write confirmation | `s` / `n` or `esc` | run and commit / cancel |
+| write confirmation | `s` (`S` when there is no `WHERE`) | run and commit |
+| | `n` / `esc` | cancel, nothing is sent |
 | suggestions | `tab` / `↑↓` / `esc` | accept / choose / close |
 | result | `hjkl`, `g`/`G`, `0`/`$`, `pgup`/`pgdn` | move between cells |
 | | `enter` | show the full cell value |

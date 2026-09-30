@@ -186,11 +186,11 @@ func TestClassificar_BeginEndETryPassam(t *testing.T) {
 func TestComandos(t *testing.T) {
 	casos := map[string]string{
 		"update [dbo].[tblX] set a = 1 where id = 1; delete from dbo.tblY where id = 2": "UPDATE [dbo].[tblX]|DELETE dbo.tblY",
-		"insert into tblZ (a) values (1)":                                              "INSERT tblZ",
-		"update top (10) tblX set a = 1":                                               "UPDATE tblX",
-		"exec dbo.spAtualiza 1":                                                        "EXEC dbo.spAtualiza",
-		"spAtualiza 1":                                                                 "EXEC spAtualiza",
-		"merge t using s on t.id = s.id when matched then update set a = 1;":           "MERGE t",
+		"insert into tblZ (a) values (1)":                                               "INSERT tblZ",
+		"update top (10) tblX set a = 1":                                                "UPDATE tblX",
+		"exec dbo.spAtualiza 1":                                                         "EXEC dbo.spAtualiza",
+		"spAtualiza 1":                                                                  "EXEC spAtualiza",
+		"merge t using s on t.id = s.id when matched then update set a = 1;":            "MERGE t",
 	}
 	for q, esperado := range casos {
 		if got := strings.Join(Comandos(q), "|"); got != esperado {

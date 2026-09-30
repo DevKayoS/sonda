@@ -34,7 +34,7 @@ func TestEscritaPedeConfirmacaoAntesDeRodar(t *testing.T) {
 	if len(exec.escritas) != 1 || len(exec.consultas) != 0 {
 		t.Fatalf("escritas=%v consultas=%v", exec.escritas, exec.consultas)
 	}
-	if tela := ansi.Strip(m.View()); !strings.Contains(tela, "3 linhas afetadas") {
+	if tela := ansi.Strip(m.View()); !strings.Contains(tela, "commit feito · 3 linhas afetadas") {
 		t.Fatalf("recibo do commit nao apareceu:\n%s", tela)
 	}
 }
@@ -53,11 +53,32 @@ func TestEscritaCancelada(t *testing.T) {
 	}
 }
 
-func TestConfirmacaoAvisaSemWhere(t *testing.T) {
-	m := modeloTeste(t, &executorFalso{})
+func TestConfirmacaoSemWherePedeShiftS(t *testing.T) {
+	exec := &executorFalso{}
+	m := modeloTeste(t, exec)
 	m.editor.SetValue("delete from tblContrato")
 	m, _ = tecla(t, m, "f5")
 	if tela := ansi.Strip(m.View()); !strings.Contains(tela, "sem WHERE") {
 		t.Fatalf("aviso de sem WHERE nao apareceu:\n%s", tela)
+	}
+	m, _ = tecla(t, m, "s")
+	if len(exec.escritas) != 0 || m.confirmacao == nil {
+		t.Fatal("s minusculo nao pode confirmar delete sem WHERE")
+	}
+	m, cmd := tecla(t, m, "S")
+	executarCmd(m, cmd)
+	if len(exec.escritas) != 1 {
+		t.Fatalf("S deveria confirmar: %v", exec.escritas)
+	}
+}
+
+func TestConfirmacaoMostraComandoEscondido(t *testing.T) {
+	m := modeloTeste(t, &executorFalso{})
+	longa := "update tblContrato set ConValor = 0 where ConId = 1" + strings.Repeat(" ", 200) + "; delete from tblCliente where CliId = 2"
+	m.editor.SetValue(longa + strings.Repeat("\nselect 1", 60))
+	m, _ = tecla(t, m, "f5")
+	tela := ansi.Strip(m.View())
+	if !strings.Contains(tela, "DELETE tblCliente") || !strings.Contains(tela, "2 comando(s)") {
+		t.Fatalf("comando depois da coluna 90 sumiu:\n%s", tela)
 	}
 }

@@ -188,10 +188,14 @@ func (m Modelo) tituloResultado(focado bool) string {
 	return strings.Join(partes, "  ")
 }
 
-// textoEscrita e o recibo do commit: quantas linhas mudaram.
+// textoEscrita e o recibo do commit. A contagem so e exata sem result set:
+// SET NOCOUNT ON zera e INSERT/UPDATE com OUTPUT nao entra.
 func textoEscrita(r banco.Resultado) string {
-	return lipgloss.NewStyle().Foreground(corVerde).Bold(true).
-		Render(fmt.Sprintf("commit feito · %d linhas afetadas", r.LinhasAfetadas))
+	texto := fmt.Sprintf("commit feito · %d linhas afetadas", r.LinhasAfetadas)
+	if r.LinhasAfetadas == 0 || len(r.Conjuntos) > 0 {
+		texto = fmt.Sprintf("commit feito · %d linhas contadas (SET NOCOUNT e OUTPUT não entram)", r.LinhasAfetadas)
+	}
+	return lipgloss.NewStyle().Foreground(corVerde).Bold(true).Render(texto)
 }
 
 func (m Modelo) viewDetalhe(focado bool, util int) string {
@@ -206,7 +210,7 @@ func (m Modelo) viewDetalhe(focado bool, util int) string {
 
 func (m Modelo) viewRodape() string {
 	if m.confirmacao != nil {
-		return estiloRodape.Render(estiloErro.Render(truncarLinha("s executa e faz commit · n/esc cancela", m.largura-2)))
+		return estiloRodape.Render(m.confirmacao.dica())
 	}
 	if m.aviso != "" {
 		return estiloRodape.Render(estiloAviso.Render(truncarLinha(limparControle(m.aviso), m.largura-2)))
