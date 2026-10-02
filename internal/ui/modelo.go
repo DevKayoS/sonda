@@ -79,6 +79,9 @@ type Modelo struct {
 	conjunto  int
 	grade     grade
 	detalhe   bool
+	// rolagemDetalhe e a primeira linha visivel do detalhe; volta a 0 ao
+	// abrir o detalhe ou trocar de celula.
+	rolagemDetalhe int
 
 	confirmacao *pedidoEscrita // escrita esperando o "s" do usuario
 
@@ -196,6 +199,7 @@ func (m Modelo) disparar(query string, executarNoBanco funcExecutar) (Modelo, te
 	ctx, cancelar := context.WithCancel(context.Background())
 	m.seq++
 	m.rodando, m.cancelar, m.inicio, m.erro, m.detalhe = true, cancelar, time.Now(), "", false
+	m.rolagemDetalhe = 0
 	seq, c := m.seq, m.conexaoAtiva()
 	m.origem = c.Rotulo()
 	executar := func() tea.Msg {
@@ -233,6 +237,7 @@ func (m Modelo) mostrarConjunto(i int) Modelo {
 	}
 	m.conjunto = limitar(i, 0, len(m.resultado.Conjuntos)-1)
 	m.grade = novaGrade(m.resultado.Conjuntos[m.conjunto])
+	m.rolagemDetalhe = 0
 	return m
 }
 

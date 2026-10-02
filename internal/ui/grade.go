@@ -32,7 +32,7 @@ func novaGrade(conj banco.Conjunto) grade {
 	}
 	for _, linha := range conj.Linhas {
 		for i, c := range linha {
-			if w := runewidth.StringWidth(textoDeCelula(c.Texto)); w > larguras[i] {
+			if w := runewidth.StringWidth(textoDeGrade(c.Texto)); w > larguras[i] {
 				larguras[i] = w
 			}
 		}
@@ -41,6 +41,12 @@ func novaGrade(conj banco.Conjunto) grade {
 		larguras[i] = min(max(w, larguraMinColuna), larguraMaxColuna)
 	}
 	return grade{conj: conj, larguras: larguras}
+}
+
+// textoDeGrade e o que a celula mostra na grade: JSON compactado e o resto
+// numa linha so.
+func textoDeGrade(s string) string {
+	return textoDeCelula(compactarJSON(s))
 }
 
 // textoDeCelula achata quebra de linha e tab para a celula caber numa linha.
@@ -182,7 +188,7 @@ func (g grade) renderLinha(i, fim, gutter int) string {
 	partes := []string{numero}
 	for c := g.esquerda; c <= fim; c++ {
 		cel := g.conj.Linhas[i][c]
-		texto := ajustar(textoDeCelula(cel.Texto), g.larguras[c])
+		texto := ajustar(textoDeGrade(cel.Texto), g.larguras[c])
 		switch {
 		case i == g.linha && c == g.coluna:
 			texto = estiloSelecao.Render(texto)

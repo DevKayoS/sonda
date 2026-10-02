@@ -160,7 +160,7 @@ func (m Modelo) viewResultado(largura, altura int) string {
 		corpo = tituloPainel("RESULTADO", focado) + "\n" +
 			estiloSuave.Render(fmt.Sprintf("consulta sem result set · %s", m.resultado.Duracao.Round(time.Millisecond)))
 	case m.detalhe:
-		corpo = m.viewDetalhe(focado, util)
+		corpo = m.viewDetalhe(focado)
 	default:
 		linhas, larguraGrade := m.areaGrade()
 		corpo = m.tituloResultado(focado) + "\n" + m.grade.render(larguraGrade, linhas)
@@ -198,16 +198,6 @@ func textoEscrita(r banco.Resultado) string {
 	return lipgloss.NewStyle().Foreground(corVerde).Bold(true).Render(texto)
 }
 
-func (m Modelo) viewDetalhe(focado bool, util int) string {
-	coluna, cel, _ := m.grade.celulaAtual()
-	titulo := tituloPainel(fmt.Sprintf("%s · linha %d", coluna, m.grade.linha+1), focado)
-	estilo := estiloTexto
-	if cel.Nulo {
-		estilo = estiloNulo
-	}
-	return titulo + "\n" + estilo.Width(util).Render(limparControle(strings.ReplaceAll(cel.Texto, "\t", "    ")))
-}
-
 func (m Modelo) viewRodape() string {
 	if m.confirmacao != nil {
 		return estiloRodape.Render(m.confirmacao.dica())
@@ -223,6 +213,9 @@ func (m Modelo) viewRodape() string {
 		dicas = "F5 roda tudo · ctrl+r roda bloco · ctrl+y copia bloco · alt+y copia tudo · ctrl+espaço sugere · ctrl+p/n histórico · ctrl+l limpa · tab foco"
 	default:
 		dicas = "hjkl mover · enter detalhe · y célula · Y linha · c tudo (TSV) · [ ] result set · q sai"
+		if m.detalhe {
+			dicas = "J/K rola · ctrl+d/u página · hjkl troca célula · y copia (JSON formatado) · esc volta"
+		}
 	}
 	return estiloRodape.Render(truncarLinha(dicas, m.largura-2))
 }

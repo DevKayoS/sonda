@@ -158,8 +158,14 @@ func (m Modelo) teclaEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Modelo) teclaResultado(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	linhas, largura := m.areaGrade()
+	if m.detalhe {
+		if novo, ok := m.teclaDetalhe(msg); ok {
+			return novo, nil
+		}
+	}
 	mover := func(dl, dc int) (tea.Model, tea.Cmd) {
 		m.grade = m.grade.mover(dl, dc, linhas, largura)
+		m.rolagemDetalhe = 0
 		return m, nil
 	}
 	total := len(m.grade.conj.Linhas) + len(m.grade.conj.Colunas)
@@ -194,11 +200,12 @@ func (m Modelo) teclaResultado(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if _, _, ok := m.grade.celulaAtual(); ok {
 			m.detalhe = !m.detalhe
+			m.rolagemDetalhe = 0
 		}
 		return m, nil
 	case "y":
-		if _, cel, ok := m.grade.celulaAtual(); ok {
-			return m, copiar(cel.Texto, "celula")
+		if _, _, ok := m.grade.celulaAtual(); ok {
+			return m, copiar(m.textoParaCopiar(), "celula")
 		}
 	case "Y":
 		if tsv := m.grade.linhaAtualTSV(); tsv != "" {
