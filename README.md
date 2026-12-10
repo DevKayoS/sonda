@@ -6,16 +6,16 @@ when you only need to check or fix something quickly and don't want to open SSMS
 is Kanagawa, the same one torre and agentdeck use.
 
 ```
- sonda · ● prod_LampDB(leitura) 10.0.0.10:1433
+ sonda · ● prod_app(leitura) 10.0.0.10:1433
 ╭ CONEXÕES 3 ──────────────╮╭ QUERY ──────────────────────────────────╮
-│ ● prod_LampDB(leitura)   ││  1 select top 5 * from tblContrato      │
-│ ○ prod_LampDB(app)       ││  2                                      │
-│ ✖ dev_LampDB(leitura)    ││  3 select count(*) from tblBoleto       │
+│ ● prod_app(leitura)      ││  1 select top 5 * from tblContrato      │
+│ ○ prod_app(escrita)      ││  2                                      │
+│ ✖ dev_app(leitura)       ││  3 select count(*) from tblBoleto       │
 ╰──────────────────────────╯╰─────────────────────────────────────────╯
 ╭ RESULTADO  5 linhas · 3 colunas · 461ms  [1,1] ───────────────────╮
 │    │ ContratoId │ CliNome          │ Criado                       │
 │ ───┼────────────┼──────────────────┼──────────────────────────────│
-│  1 │ 2596404    │ Fulano de Tal    │ 2026-09-30 08:02:09.943      │
+│  1 │ 104213     │ Fulano de Tal    │ 2026-09-30 08:02:09.943      │
 ╰───────────────────────────────────────────────────────────────────╯
 ```
 
@@ -60,7 +60,7 @@ because sonda refuses to open a file with passwords that anyone else can read.
       "porta": 1433,
       "instancia": "",
       "trust_server_certificate": true,
-      "bancos": ["LampDB", "LampLogDB"],
+      "bancos": ["AppDB", "AppLogDB"],
       "usuarios": [
         { "nome": "usuario.leitura", "senha": "..." },
         { "nome": "outro.usuario", "senha_env": "SONDA_PROD_OUTRO" }
